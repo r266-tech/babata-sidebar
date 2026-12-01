@@ -197,6 +197,7 @@ function normalizeCpuStatus(raw: unknown): CpuStatus | null {
       { name: "codex", label: "Codex", current: obj.cpu === "codex", available: true },
       { name: "claude", label: "Claude Code", current: obj.cpu === "claude", available: true },
       { name: "grok", label: "Grok", current: obj.cpu === "grok", available: true },
+      { name: "agy", label: "Antigravity CLI", short_label: "agy", current: obj.cpu === "agy", available: true },
     ],
     message: typeof obj.message === "string" ? obj.message : undefined,
   };
@@ -1793,6 +1794,7 @@ function App() {
     { name: "codex" as const, label: "Codex", current: false, available: true },
     { name: "claude" as const, label: "Claude Code", current: false, available: true },
     { name: "grok" as const, label: "Grok", current: false, available: true },
+    { name: "agy" as const, label: "Antigravity CLI", short_label: "agy", current: false, available: true },
   ];
   const cpuBusy = cpuStatus?.busy === true;
   const cpuSwitchTitle = cpuError || (

@@ -36,7 +36,7 @@ The companion exposes:
 - `GET /ws` via WebSocket upgrade
 
 The public companion keeps the common path self-contained: Codex, Claude Code,
-or Grok for chat, and an OpenAI-compatible provider for translation.
+Grok, or Antigravity CLI for chat, and an OpenAI-compatible provider for translation.
 
 ## Chat Context Contract
 

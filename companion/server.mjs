@@ -64,6 +64,20 @@ const CPU_SPECS = {
     args: () => ["-p", "--output-format", "text", "--permission-mode", "dontAsk", "--no-session-persistence"],
     stdinPrompt: true,
   },
+  agy: {
+    label: "Antigravity CLI",
+    shortLabel: "agy",
+    executable: () => process.env.BABATA_AGY_CLI_PATH || process.env.AGY_CLI_PATH || "agy",
+    args: () => [
+      "--input-format", "stream-json", "--output-format", "stream-json",
+      "--sandbox", "--mode", "plan", "--disable-slash-commands",
+      "--settings", JSON.stringify({
+        allowNonWorkspaceAccess: false,
+        permissions: { deny: ["command(*)", "write_file(*)", "mcp(*)", "execute_url(*)"] },
+      }),
+    ],
+    stdinPrompt: true,
+  },
   grok: {
     label: "Grok",
     shortLabel: "Grok",
@@ -797,10 +811,28 @@ async function runCpu(cpu, prompt, signal) {
       await fs.writeFile(promptPath, prompt, { mode: 0o600 });
     }
     signal?.throwIfAborted();
-    return await invokeCpu(cpu, command, CPU_SPECS[cpu].args(promptPath), prompt, signal);
+    const input = cpu === "agy" ? JSON.stringify({ event: "user", message: { content: prompt } }) + "\n" : prompt;
+    const output = await invokeCpu(cpu, command, CPU_SPECS[cpu].args(promptPath), input, signal);
+    return cpu === "agy" ? agyResponse(output) : output;
   } finally {
     if (promptDir) await fs.rm(promptDir, { recursive: true, force: true });
   }
+}
+
+function agyResponse(output) {
+  for (const line of output.split("\n")) {
+    if (!line.trim()) continue;
+    let event;
+    try { event = JSON.parse(line); }
+    catch { throw httpError(502, "Antigravity CLI returned invalid JSON"); }
+    if (event?.event !== "result") continue;
+    const result = event.result;
+    if (result?.status === "SUCCESS" && typeof result.response === "string" && result.response.trim()) {
+      return result.response.trim();
+    }
+    throw httpError(502, "Antigravity CLI failed: " + clampText(String(result?.error || result?.status || "empty response"), 1000));
+  }
+  throw httpError(502, "Antigravity CLI exited without a result");
 }
 
 function invokeCpu(cpu, command, args, prompt, signal) {

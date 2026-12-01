@@ -103,7 +103,7 @@ await test('isolated companion regressions', async (t) => {
   });
 
   await t.test('explicit CPU wins over global default; history is scoped to browser and conversation', async () => {
-    for (const cpu of ['codex', 'claude', 'grok']) {
+    for (const cpu of ['codex', 'claude', 'grok', 'agy']) {
       const response = await server.post('/chat', { cpu, message: 'hello', conversation_id: 'chat-one', debug_prompt: true, page_context: { url: 'https://example.test/article', title: 'Article', selection: 'SELECTED' } });
       const stream = events(await response.text());
       assert.ok(stream.some((event) => event.type === 'text_delta' && event.text === `${cpu} fake reply`));
@@ -111,9 +111,11 @@ await test('isolated companion regressions', async (t) => {
       assert.equal(stream.at(-1).type, 'done');
     }
     const history = await (await server.request('/history?conversation_id=chat-one')).json();
-    assert.equal(history.turns.length, 6);
+    assert.equal(history.turns.length, 8);
     assert.equal((await (await server.request('/history?conversation_id=chat-two')).json()).turns.length, 0);
     assert.equal((await (await server.request('/history?conversation_id=chat-one', { client: 'browser-b' })).json()).turns.length, 0);
+    const failure = await server.post('/chat', { cpu: 'agy', message: 'AGY_FAILURE_TEST' });
+    assert.match(await failure.text(), /fixture error/);
     const context = await server.post('/chat', { message: 'what token?', messages: [{ role: 'user', text: 'SMOKE_HISTORY_TOKEN' }] });
     assert.match(await context.text(), /SMOKE_HISTORY_TOKEN/);
   });
@@ -148,7 +150,7 @@ await test('isolated companion regressions', async (t) => {
 
   await t.test('long multi-turn prompts avoid platform argument limits and clean up temporary files', async () => {
     const messages = Array.from({ length: 24 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', text: '上下文'.repeat(2666) }));
-    for (const cpu of ['codex', 'claude', 'grok']) {
+    for (const cpu of ['codex', 'claude', 'grok', 'agy']) {
       const response = await server.post('/chat', { cpu, message: 'hello', messages });
       assert.match(await response.text(), new RegExp(`${cpu} fake reply`));
       const invocation = JSON.parse(await readFile(server.invocationFile, 'utf8'));
