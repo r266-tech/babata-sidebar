@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "babata",
   "short_name": "babata",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "babata 浏览器侧边栏 — chat / 整页双语 / 划词 / page agent / 浏览器管家",
   "minimum_chrome_version": "120",
   "icons": {
@@ -90,6 +90,7 @@
   ],
   "permissions": [
     "sidePanel",
+    "pageCapture",
     "storage",
     "tabs",
     "tabGroups",
