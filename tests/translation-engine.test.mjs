@@ -36,6 +36,26 @@ await test('marker validation preserves tokens, nesting, protected placeholders 
   }
 });
 
+await test('an echoed English sentence is retryable for Chinese and cannot populate the cache', async () => {
+  const source = 'The newspaper published a long report on the history of this town.';
+  let calls = 0;
+  const engine = createTranslationEngine({ complete: async ({ batch }) => {
+    calls++;
+    return { content: JSON.stringify({ results: batch.map(item => ({
+      hash: item.hash, translated: calls === 1 ? item.text : '这份报纸刊登了一篇关于当地历史的长篇报道。',
+    })) }), finishReason: 'stop' };
+  } });
+  const failed = await engine.translate(provider, input(source));
+  assert.equal(failed.errors[0].code, 'unchanged_prose');
+  assert.equal(failed.errors[0].retryable, true);
+  const success = await engine.translate(provider, input(source));
+  assert.match(success.results[0].translated, /报纸/);
+  assert.equal(calls, 2);
+  const batch = [{ hash: 'a', text: source }];
+  const echo = JSON.stringify([{ hash: 'a', translated: source }]);
+  assert.equal(validateTranslationResponse(echo, batch, 'stop', 'en').get('a').translated, source);
+});
+
 await test('semantic single-flight merges overlapping requests and never trusts client hashes', async () => {
   const gate = deferred();
   const calls = [];
