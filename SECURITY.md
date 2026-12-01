@@ -108,3 +108,7 @@ Before publishing or accepting contributions:
   containing private data.
 - Keep generated `dist/` artifacts out of source commits unless a release
   process explicitly needs them.
+
+The pageCapture permission lets the side panel save the selected translated tab
+as a local MHTML archive when the user chooses Export. The archive can include
+signed-in page content and embedded resources.

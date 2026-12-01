@@ -74,6 +74,53 @@ await test('built extension in an isolated Chromium profile', { timeout: 120_000
     assert.equal(await page.evaluate(() => document.querySelectorAll('.bbt-tr script, .bbt-tr [onerror]').length), 0);
   });
 
+  for (const mode of ['bilingual', 'replace']) {
+    await t.test(`save and reopen a long ${mode} article offline`, async () => {
+      await worker.evaluate(mode => chrome.storage.local.set({ 'babata.translation_mode': mode }), mode);
+      const article = await context.newPage();
+      await article.route('https://archive.test/test.woff', r => r.fulfill({ contentType: 'font/woff', path: path.join(root, 'tests/fixtures/archive-font.woff') }));
+      await article.route('https://archive.test/picture.svg', r => r.fulfill({ contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="16"><rect width="20" height="16" fill="red"/></svg>' }));
+      await article.route('https://archive.test/article', r => r.fulfill({ contentType: 'text/html', body:
+        '<meta charset="utf-8"><title>Archive test</title><style>@font-face{font-family:Archive;src:url(/test.woff)} main{font-family:Archive,sans-serif;width:80%;color:rgb(14,52,72)} #last{margin-top:2600px}</style><main><p id="first">The first paragraph of the archive.</p><p id="last">The final paragraph of the archive.</p><img loading="lazy" src="/picture.svg"></main>' }));
+      await article.goto('https://archive.test/article');
+      await expect(article.locator('#first + .bbt-tr')).toContainText('译文');
+      await expect(article.locator('#last + .bbt-tr')).toHaveCount(0);
+      const tab = (await worker.evaluate(() => chrome.tabs.query({ url: 'https://archive.test/article' })))[0];
+      const panel = await context.newPage();
+      await panel.goto(`chrome-extension://${extensionId}/src/sidepanel.html?tab_id=${tab.id}&window_id=${tab.windowId}`);
+      const download = panel.waitForEvent('download', { timeout: 20000 });
+      await panel.getByTitle('导出翻译网页').click();
+      const file = await download;
+      assert.equal(file.suggestedFilename(), 'Archive test.mhtml');
+      const archive = path.join(profile, 'archive.mhtml');
+      await file.saveAs(archive);
+      const snapshot = p => p.evaluate(() => ({
+        mode: document.documentElement.dataset.bbtMode,
+        fontLoaded: [...document.fonts].some(f => f.family === 'Archive' && f.status === 'loaded'),
+        imageWidth: document.querySelector('main img').naturalWidth,
+        color: getComputedStyle(document.querySelector('main')).color,
+        width: document.querySelector('main').getBoundingClientRect().width,
+        translations: Array.from(document.querySelectorAll('.bbt-tr'), e => e.textContent),
+        firstVisible: !!document.getElementById('first')?.getClientRects().length,
+      }));
+      const live = await snapshot(article);
+      assert.equal(live.imageWidth, 20);
+      assert.equal(live.fontLoaded, true);
+      assert.equal(live.mode, mode);
+      assert.equal(await article.evaluate(() => scrollY), 0);
+      const offline = await chromium.launch();
+      try {
+        const copy = await offline.newPage({ offline: true, viewport: article.viewportSize() });
+        await copy.goto(new URL('file://' + archive).href);
+        await copy.evaluate(() => document.fonts.ready);
+        assert.deepEqual(await snapshot(copy), live);
+        await expect(copy.locator('#__babata_widget_host__')).toHaveCount(0);
+        await expect(copy.locator('#last + .bbt-tr')).toContainText('译文');
+      } finally { await offline.close(); await panel.close(); await article.close(); }
+    });
+  }
+
   await t.test('turning translation off stops queued batches and restores the source', async () => {
     pauseTranslation = true;
     const before = requests.length;

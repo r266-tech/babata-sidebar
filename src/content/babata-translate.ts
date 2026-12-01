@@ -1,5 +1,6 @@
 /// <reference types="chrome" />
 
+import { embedArchiveFonts } from "./archive-fonts";
 import { requestTranslation } from "./translation-client";
 import { shouldTranslateText } from "../translation-language";
 import { encodeTranslationSource, renderTranslationMarkup, splitTranslationText } from "./translation-markup";
@@ -2223,6 +2224,60 @@ function applyModeAttr() {
   }
 }
 
+// Page capture serializes the rendered DOM. Walk a finite article first so
+// its lazy images and viewport-scheduled translations have a chance to settle.
+let preparingArchive = false;
+async function prepareArchive(signal: AbortSignal, progress: (percent: number) => void) {
+  if (mode === "off") throw new Error("请先开启本页翻译，再导出");
+  const original = { left: scrollX, top: scrollY, behavior: "instant" as ScrollBehavior };
+  const startMode = mode;
+  const startUrl = location.href;
+  const deadline = Date.now() + 10 * 60_000;
+  const pause = () => new Promise<void>(resolve => setTimeout(resolve, 150));
+  const check = () => {
+    signal.throwIfAborted();
+    if (!active || mode !== startMode || location.href !== startUrl || document.hidden) {
+      throw new Error("页面或翻译状态已变化，请保持网页可见后重试");
+    }
+    if (Date.now() > deadline) throw new Error("页面一直未就绪，已停止导出");
+  };
+  try {
+    check();
+    window.scrollTo({ top: 0, behavior: "instant" });
+    observeNew(document.body, "rerun");
+    for (;;) {
+      check();
+      // Allow the scroll event, layout, lazy loading and intersection callbacks.
+      await pause();
+      let quiet = 0;
+      while (quiet < 2) {
+        check();
+        const loadingImages = Array.from(document.images).some(img => !img.complete && img.getClientRects().length > 0 && isActuallyVisible(img));
+        quiet = queue.size || activeRequests.size || scanTasks.size || stableWindowMap.size || loadingImages ? 0 : quiet + 1;
+        await pause();
+      }
+      const bottom = Math.max(0, (document.scrollingElement?.scrollHeight ?? 0) - innerHeight);
+      progress(bottom ? Math.min(99, Math.round(100 * scrollY / bottom)) : 99);
+      if (scrollY >= bottom - 1) break;
+      const before = scrollY;
+      window.scrollTo({ top: Math.min(bottom, before + Math.max(1, Math.floor(innerHeight * .85))), behavior: "instant" });
+      if (scrollY <= before) throw new Error("网页阻止了整页滚动，未能完成导出");
+    }
+    check();
+    for (const root of translationRoots()) {
+      for (const el of root.querySelectorAll<HTMLElement>(`[${HASH_ATTR}]`)) {
+        if (rejectedHashes.has(el.getAttribute(HASH_ATTR)!) && !hasInjectedTranslation(el)) {
+          throw new Error("部分段落翻译失败，请检查翻译服务后重试");
+        }
+      }
+    }
+    await Promise.race([document.fonts.ready, new Promise((_, reject) => setTimeout(() => reject(new Error("网页字体加载超时")), 15000))]);
+    check();
+  } finally {
+    window.scrollTo(original);
+  }
+}
+
 function boot() {
   broadcastTeardown();
   const w = window as unknown as { __babataTranslateBooted?: boolean };
@@ -2232,6 +2287,47 @@ function boot() {
   const generation = ++lifecycle;
   document.addEventListener(TEARDOWN_EVENT, teardownAll);
   registerCleanup(() => document.removeEventListener(TEARDOWN_EVENT, teardownAll));
+
+  if (!isSubframe && chrome.runtime.onConnect) {
+    const onExport = (port: chrome.runtime.Port) => {
+      if (port.name !== "babata.export-page") return;
+      if (preparingArchive) { port.postMessage({ error: "本页正在导出" }); return; }
+      const widgetHost = () => {
+        const widget = document.getElementById("__babata_widget_host__");
+        if (widget && chrome.dom.openOrClosedShadowRoot(widget)?.querySelector(".chat-popup")) {
+          throw new Error("请关闭网页内的 Babata 对话浮窗，再从浏览器侧栏导出");
+        }
+        return widget;
+      };
+      try { widgetHost(); } catch (error) { port.postMessage({ error: (error as Error).message }); return; }
+      preparingArchive = true;
+      const controller = new AbortController();
+      let fonts: HTMLStyleElement | undefined;
+      const detached: Array<{ element: Element; marker: Comment }> = [];
+      port.onDisconnect.addListener(() => {
+        controller.abort();
+        preparingArchive = false;
+        fonts?.remove();
+        for (const { marker, element } of detached) marker.replaceWith(element);
+      });
+      const send = (value: unknown) => { if (!controller.signal.aborted) port.postMessage(value); };
+      void prepareArchive(controller.signal, percent => send({ percent })).then(async () => {
+        fonts = await embedArchiveFonts(controller.signal);
+        if (controller.signal.aborted) { fonts?.remove(); return; }
+        // Chromium loses closed-shadow styles in an archive. Exclude extension
+        // controls and keep a live chat iframe (and its draft) intact.
+        for (const element of [widgetHost(), document.querySelector('[data-bbt-selection-popup="1"]')]) {
+          if (!element) continue;
+          const marker = document.createComment("archive");
+          element.replaceWith(marker);
+          detached.push({ element, marker });
+        }
+        send({ ready: true, url: location.href });
+      }).catch(error => send({ error: String(error.message || error) }));
+    };
+    chrome.runtime.onConnect.addListener(onExport);
+    registerCleanup(() => chrome.runtime.onConnect.removeListener(onExport));
+  }
 
   injectModeStyle();
   void loadMode().then(() => {

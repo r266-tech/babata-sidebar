@@ -4,7 +4,6 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import { boundDebugPromptHistory } from "./chat-debug-history";
 import {
-  DEFAULT_SERVER_ORIGIN,
   STORAGE_SERVER_ORIGIN,
   normalizeServerOrigin,
   resolveReachableServerOrigin,
@@ -971,11 +970,13 @@ function App() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
-  const [serverOrigin, setServerOrigin] = useState(DEFAULT_SERVER_ORIGIN);
+  const [serverOrigin, setServerOrigin] = useState("");
   const [serverOk, setServerOk] = useState<boolean | null>(null);
   const [cpuStatus, setCpuStatus] = useState<CpuStatus | null>(null);
   const [cpuSwitching, setCpuSwitching] = useState<CpuName | null>(null);
   const [cpuError, setCpuError] = useState("");
+  const [exportStatus, setExportStatus] = useState("");
+  const exportController = useRef<AbortController | null>(null);
   const [historyError, setHistoryError] = useState("");
   const [pageMeta, setPageMeta] = useState<LightContext | null>(null);
   const [selection, setSelection] = useState<string>("");
@@ -1152,6 +1153,7 @@ function App() {
   }, []);
 
   useEffect(() => {
+    if (!serverOrigin) return;
     let cancelled = false;
     serverFetchFromOrigin(serverOrigin, "/health", { signal: AbortSignal.timeout(5000) })
       .then(async (r) => {
@@ -1173,7 +1175,7 @@ function App() {
   }, [serverOrigin]);
 
   useEffect(() => {
-    if (!cpuError) return;
+    if (!cpuError || !serverOrigin) return;
     let cancelled = false;
     let timer: number | null = null;
     const poll = () => {
@@ -1303,7 +1305,7 @@ function App() {
   // Restore chat history on mount/refresh so side panel and popup surfaces stay
   // in sync.
   useEffect(() => {
-    if (!localHistoryLoaded || hasLocalHistoryRef.current || !historyStorageKey) return;
+    if (!serverOrigin || !localHistoryLoaded || hasLocalHistoryRef.current || !historyStorageKey) return;
     let cancelled = false;
     serverFetchFromOrigin(serverOrigin, `/history?limit=200&conversation_id=${encodeURIComponent(historyStorageKey)}`, { signal: AbortSignal.timeout(5000) })
       .then((r) => r.json())
@@ -1777,6 +1779,63 @@ function App() {
     }
   }
 
+  async function exportPage() {
+    if (exportController.current) { exportController.current.abort(); return; }
+    const controller = new AbortController();
+    exportController.current = controller;
+    setExportStatus("正在准备导出…");
+    let port: chrome.runtime.Port | undefined;
+    try {
+      await resolvePanelWindowId();
+      const tab = await tabForTarget(pinnedTarget.current);
+      if (!tab?.id || !/^https?:/.test(tab.url ?? "")) throw new Error("请打开要导出的网页");
+      const tabId = tab.id;
+      const identify = () => chrome.scripting.executeScript({
+        target: { tabId },
+        func: () => ({ url: location.href, ready: !!(window as Window & { __babataTranslateBooted?: boolean }).__babataTranslateBooted && chrome.runtime.onConnect.hasListeners() }),
+      });
+      const [before] = await identify();
+      let page = before;
+      const deadline = Date.now() + 15_000;
+      while (!page.result?.ready) {
+        controller.signal.throwIfAborted();
+        if (Date.now() > deadline) throw new Error("网页翻译尚未就绪，请刷新网页后重试");
+        await new Promise(resolve => setTimeout(resolve, 200));
+        [page] = await identify();
+        if (page.documentId !== before.documentId) throw new Error("页面已变化，请重试");
+      }
+      controller.signal.throwIfAborted();
+      port = chrome.tabs.connect(tabId, { documentId: before.documentId, name: "babata.export-page" });
+      const channel = port;
+      await new Promise<void>((resolve, reject) => {
+        controller.signal.addEventListener("abort", () => reject(new Error("导出已取消")), { once: true });
+        channel.onDisconnect.addListener(() => reject(new Error(chrome.runtime.lastError?.message || "与网页的连接已断开")));
+        channel.onMessage.addListener(message => {
+          if (message.error) reject(new Error(message.error));
+          else if (message.ready) resolve();
+          else if (typeof message.percent === "number") setExportStatus(`正在准备整页译文 ${message.percent}%`);
+        });
+      });
+      setExportStatus("正在保存网页…");
+      const blob = await chrome.pageCapture.saveAsMHTML({ tabId });
+      controller.signal.throwIfAborted();
+      const [after] = await identify();
+      if (!blob?.size || before.documentId !== after.documentId || before.result?.url !== after.result?.url) throw new Error("页面已变化或未能保存，请重试");
+      controller.signal.throwIfAborted();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = (tab.title || "翻译网页").replace(/[\/:*?"<>|\\]/g, "_").slice(0, 120) + ".mhtml";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      setExportStatus("已生成离线网页，可用 Edge 或 Chrome 打开。");
+    } catch (error) {
+      setExportStatus(controller.signal.aborted ? "导出已取消" : (error as Error).message);
+    } finally {
+      port?.disconnect();
+      exportController.current = null;
+    }
+  }
+
   function copyMessage(text: string) {
     void navigator.clipboard.writeText(text).catch(() => {});
   }
@@ -1847,7 +1906,7 @@ function App() {
                 key={choice.name}
                 class={`bbt-cpu-option ${active ? "bbt-cpu-active" : ""}`}
                 onClick={() => switchCpu(choice.name)}
-                disabled={streaming || cpuBusy || Boolean(cpuSwitching) || !available}
+                disabled={!serverOrigin || streaming || cpuBusy || Boolean(cpuSwitching) || !available}
                 title={available ? choice.label : `${choice.label} not found`}
               >
                 {cpuSwitching === choice.name ? "..." : cpuShortLabel(choice)}
@@ -1855,6 +1914,12 @@ function App() {
             );
           })}
         </div>
+        <button class="btn-icon w-6 h-6 rounded-md flex items-center justify-center shrink-0"
+          title={exportController.current ? "取消导出" : "导出翻译网页"} onClick={exportPage}>
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 2v8m-3-3 3 3 3-3M2.5 10.5V14h11v-3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
         <button
           class={`btn-icon bbt-debug-toggle w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
             debugPromptEnabled ? "bbt-debug-toggle-active" : ""
@@ -1886,6 +1951,7 @@ function App() {
           {selection.length > 80 ? selection.slice(0, 80) + "…" : selection}
         </div>
       )}
+      {exportStatus && <div role="status" class="px-3 pb-1 text-[11px] text-bbt-subtle">{exportStatus}</div>}
       {cpuError && (
         <div class="px-3 pb-1 text-[11px] text-[#9a3f2c] truncate" title={cpuError}>
           CPU: {cpuError}

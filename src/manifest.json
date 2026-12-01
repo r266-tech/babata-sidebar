@@ -90,6 +90,7 @@
   ],
   "permissions": [
     "sidePanel",
+    "pageCapture",
     "storage",
     "tabs",
     "tabGroups",

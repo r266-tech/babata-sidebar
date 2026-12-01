@@ -321,3 +321,12 @@ See [SECURITY.md](SECURITY.md) for details.
 ## License
 
 MIT
+
+### Export a translated page
+
+Enable translation on the page, then click **导出翻译网页** (download arrow) in
+the side panel. Keep the page visible while Babata scrolls through the article
+and waits for translations. Click the button again to cancel. Open the resulting
+single `.mhtml` file in Chrome or Edge for offline reading in the captured
+translation mode. Interactive web apps, streaming media and virtualized feeds
+can contain content that a static browser archive cannot reproduce.
