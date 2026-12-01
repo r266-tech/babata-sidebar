@@ -52,6 +52,15 @@ await test('page translation scheduling and source ownership in an isolated brow
     return { page, errors };
   }
 
+  await t.test('expanded discussion text translates when a disclosure opens', async () => {
+    const { page } = await fixture('<details><summary>Expand this discussion</summary><div><p>A comment inside the discussion is now visible.</p></div></details>');
+    await expect(page.locator('details .bbt-tr')).toHaveCount(0);
+    await page.locator('summary').click();
+    await expect(page.locator('p + .bbt-tr')).toContainText('译文');
+    await expect(page.locator('summary')).toHaveText('Expand this discussion');
+    await page.close();
+  });
+
   await t.test('only viewport look-ahead is requested and the first paragraph survives a large document', async () => {
     const { page, errors } = await fixture(`<p id="first">The first visible paragraph must be translated immediately.</p><section style="margin-top:100000px">${Array.from({ length: 5002 }, (_, i) => `<p id="far-${i}">Far away paragraph number ${i} contains unique natural language.</p>`).join('')}</section>`);
     await expect(page.locator('#first + .bbt-tr')).toContainText('译文');

@@ -296,7 +296,7 @@ const EXCLUDE_SELECTOR = [
   "nav", '[role="navigation"]', '[role="banner"]', '[role="toolbar"]',
   '[role="button"]', '[role="menu"]', '[role="menubar"]', '[role="menuitem"]',
   '[role="option"]', '[role="tab"]', '[role="tablist"]',
-  "details", "summary",
+  "details:not([open])", "summary",
   '[translate="no"]', ".notranslate",
   '[data-bbt-clean-read-active="1"]',
   '[contenteditable]:not([contenteditable="false"])', '[aria-hidden="true"]',
@@ -2116,7 +2116,7 @@ function observeMutations(root: ParentNode = document.body) {
   if (observedMutationRoots.has(root)) return;
   mo.observe(root, {
     attributes: true,
-    attributeFilter: ["class", "style", "hidden", "aria-hidden", "translate", "contenteditable", "data-bbt-clean-read-active"],
+    attributeFilter: ["class", "style", "hidden", "open", "aria-hidden", "translate", "contenteditable", "data-bbt-clean-read-active"],
     childList: true,
     subtree: true,
     characterData: true,
