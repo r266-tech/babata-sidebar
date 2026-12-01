@@ -73,7 +73,7 @@ tree. WebSocket payloads, model output, concurrent chat requests, and provider
 response time are bounded. No new browser permissions are needed for these
 controls.
 
-Prompts are passed over stdin for Codex/Claude and through an owner-only
+Prompts are passed over stdin for Codex, Claude, and Antigravity CLI and through an owner-only
 temporary file for Grok, avoiding command-line length limits and process-list
 exposure. The Grok file is removed after completion, failure, or cancellation.
 

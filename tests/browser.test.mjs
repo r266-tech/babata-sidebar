@@ -231,6 +231,11 @@ await test('built extension in an isolated Chromium profile', { timeout: 120_000
     await sidebar.reload();
     await expect(sidebar.locator('textarea')).toBeVisible();
     await expect(sidebar.getByText('codex fake reply', { exact: true })).toHaveCount(0);
+    await sidebar.getByRole('button', { name: 'agy', exact: true }).click();
+    await expect(sidebar.getByTitle('Antigravity CLI', { exact: true })).toHaveClass(/bbt-cpu-active/);
+    await sidebar.locator('textarea').fill('Hello from the sidebar');
+    await sidebar.locator('textarea').press('Enter');
+    await expect(sidebar.getByText('agy fake reply', { exact: true })).toBeVisible();
     await sidebar.setViewportSize({ width: 360, height: 800 });
     assert.ok(await sidebar.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await sidebar.close();

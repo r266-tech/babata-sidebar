@@ -15,12 +15,20 @@ export async function startCompanion(overrides = {}) {
 import fs from 'node:fs';
 import { spawn } from 'node:child_process';
 const args = process.argv.slice(2);
-const cpu = args[0] === 'exec' ? 'codex' : args.includes('--prompt-file') ? 'grok' : 'claude';
+const cpu = args[0] === 'exec' ? 'codex' : args.includes('--prompt-file') ? 'grok' : args.includes('--input-format') ? 'agy' : 'claude';
 if (cpu === 'codex' && (args.includes('--ask-for-approval') || !args.includes('--ephemeral'))) process.exit(64);
 const promptFile = cpu === 'grok' ? args[args.indexOf('--prompt-file') + 1] : null;
-const prompt = fs.readFileSync(promptFile || 0, 'utf8');
+const input = fs.readFileSync(promptFile || 0, 'utf8');
+const prompt = cpu === 'agy' ? JSON.parse(input).message.content : input;
 fs.writeFileSync(process.env.TEST_INVOCATION_FILE, JSON.stringify({ cpu, promptFile, promptChars: prompt.length, argChars: args.join(' ').length }));
-if (prompt.includes('EXIT_HELPER_TEST')) {
+if (cpu === 'agy') {
+  const user = JSON.parse(input);
+  if (user.event !== 'user' || args[args.indexOf('--input-format') + 1] !== 'stream-json' ||
+      args[args.indexOf('--output-format') + 1] !== 'stream-json') process.exit(64);
+  console.log(JSON.stringify({ event: 'init' }));
+  const status = prompt.includes('AGY_FAILURE_TEST') ? 'ERROR' : 'SUCCESS';
+  console.log(JSON.stringify({ event: 'result', result: { status, response: 'agy fake reply', error: 'fixture error' } }));
+} else if (prompt.includes('EXIT_HELPER_TEST')) {
   const nested = spawn(process.execPath, ['-e', 'process.on("SIGTERM",()=>{});setInterval(()=>{},1000)'], { stdio: 'ignore' });
   fs.writeFileSync(process.env.TEST_PID_FILE, JSON.stringify([nested.pid]));
   nested.unref();
@@ -59,6 +67,7 @@ if (prompt.includes('EXIT_HELPER_TEST')) {
       BABATA_SIDEBAR_DATA_DIR: dir,
       BABATA_CODEX_CLI_PATH: executable,
       CLAUDE_CLI_PATH: executable,
+      BABATA_AGY_CLI_PATH: executable,
       BABATA_GROK_CLI_PATH: executable,
       BABATA_PROVIDER_TIMEOUT_MS: '300',
       TEST_PID_FILE: pidFile,

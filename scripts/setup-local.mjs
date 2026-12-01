@@ -113,16 +113,18 @@ async function main() {
   }
 
   printStep("Checking local assistant CLIs");
-  const [hasCodex, hasClaude, hasGrok] = await Promise.all([
+  const [hasCodex, hasClaude, hasGrok, hasAgy] = await Promise.all([
     commandExists(process.env.BABATA_CODEX_CLI_PATH || process.env.CODEX_CLI_PATH || "codex"),
     commandExists(process.env.CLAUDE_CLI_PATH || process.env.BABATA_CLAUDE_CLI_PATH || "claude"),
     commandExists(process.env.BABATA_GROK_CLI_PATH || process.env.GROK_CLI_PATH || "grok"),
+    commandExists(process.env.BABATA_AGY_CLI_PATH || process.env.AGY_CLI_PATH || "agy"),
   ]);
   console.log(`Codex CLI: ${hasCodex ? "found" : "not found"}`);
   console.log(`Claude Code CLI: ${hasClaude ? "found" : "not found"}`);
   console.log(`Grok CLI: ${hasGrok ? "found" : "not found"}`);
-  if (!hasCodex && !hasClaude && !hasGrok) {
-    console.warn("Warning: sidebar chat needs `codex`, `claude`, or `grok` on PATH, or a CLI path override in the environment.");
+  console.log(`Antigravity CLI: ${hasAgy ? "found" : "not found"}`);
+  if (!hasCodex && !hasClaude && !hasGrok && !hasAgy) {
+    console.warn("Warning: sidebar chat needs `codex`, `claude`, `grok`, or `agy` on PATH, or a CLI path override in the environment.");
   }
 
   if (!skipInstall) {

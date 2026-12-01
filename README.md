@@ -3,7 +3,7 @@
 Local-first AI browser sidebar for Chromium browsers. It pairs a Manifest V3
 extension with a loopback companion server so users can bring their own:
 
-- Codex CLI, Claude Code, or Grok for sidebar chat.
+- Codex CLI, Claude Code, Grok, or Antigravity CLI for sidebar chat.
 - Any OpenAI-compatible translation provider by entering `base_url`, `api_key`,
   and a selectable or manually entered `model`.
 
@@ -11,7 +11,7 @@ extension with a loopback companion server so users can bring their own:
 
 ## Features
 
-- Browser side panel chat backed by local Codex, Claude Code, or Grok.
+- Browser side panel chat backed by local Codex, Claude Code, Grok, or Antigravity CLI.
 - Multi-turn sidebar context: the companion sends a bounded recent chat window,
   current page metadata, selected text, and metadata-only attachments to the
   local model.
@@ -43,6 +43,7 @@ extension with a loopback companion server so users can bring their own:
 - At least one local coding assistant:
   - Codex CLI available as `codex`, or
   - Claude Code available as `claude`, or
+  - Antigravity CLI available as `agy` (run `agy` locally to sign in), or
   - Grok Build CLI available as `grok` (run `grok login` locally first).
 - An OpenAI-compatible translation endpoint, for example OpenRouter, OpenAI, or
   a compatible self-hosted gateway.
@@ -103,6 +104,7 @@ Useful environment variables:
 | `BABATA_SIDEBAR_CONFIG` | `~/.babata-sidebar/config.json` | Exact config file path. |
 | `BABATA_CODEX_CLI_PATH` | `codex` | Codex CLI path override. |
 | `CLAUDE_CLI_PATH` | `claude` | Claude Code CLI path override. |
+| `BABATA_AGY_CLI_PATH` | `agy` | Antigravity CLI path override. |
 | `BABATA_GROK_CLI_PATH` | `grok` | Grok Build CLI path override. |
 | `OPENROUTER_API_KEY` | empty | Optional default provider key. |
 | `OPENAI_API_KEY` | empty | Optional default provider key. |
@@ -124,6 +126,8 @@ turn. The Stop button cancels the local model process as well as the browser
 request. Clearing a conversation persists an empty history so it stays cleared
 after reopening the panel. Attachments currently send only their name, MIME
 type, and size; the model does not receive their binary contents.
+
+Select **agy** in the side panel to chat through your local Antigravity CLI. The companion sends the current conversation over stdin and uses the CLI’s own authentication and default model. Use a version that supports stream-json input and output.
 
 Grok runs in single-turn, read-only mode with its built-in tools, web search,
 cross-session memory, and subagents disabled. Grok authentication stays in the
